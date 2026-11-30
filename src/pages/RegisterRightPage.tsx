@@ -14,7 +14,8 @@ import { IP_TYPES, BLOCKCHAIN } from '../config/blockchain.config'
 import WalletConnect from '../components/WalletConnect'
 import InfoTip from '../components/InfoTip'
 import { playSuccess, playError } from '../lib/sounds'
-import { submitKYC, getKYCStatus } from '../lib/auth'
+import { completeKYCSelfie, submitKYC, getKYCStatus } from '../lib/auth'
+import KYCSelfieField from '../components/KYCSelfieField'
 
 const EASE = 'easeOut' as const
 
@@ -87,6 +88,8 @@ export default function RegisterRightPage() {
   const [kycStatusVal,  setKycStatusVal]  = useState<string | null>(null) // 'none' | 'pending' | 'verified' | 'rejected'
   const [kycCheckDone,  setKycCheckDone]  = useState(false)               // هل انتهى التحقق من DB
   const [kycFile,       setKycFile]       = useState<File | null>(null)   // ملف الهوية المرفوع
+  const [kycSelfie, setKycSelfie] = useState<File | null>(null)
+  const [kycNeedsSelfie, setKycNeedsSelfie] = useState(false)
   const [kycPreview,    setKycPreview]    = useState<string | null>(null) // معاينة الصورة
   const [kycLoading,    setKycLoading]    = useState(false)               // جاري إرسال KYC
   const [kycError,      setKycError]      = useState<string | null>(null) // رسالة خطأ KYC
@@ -106,6 +109,8 @@ export default function RegisterRightPage() {
   })
   const [processing, setProcessing] = useState(false)
   const [error, setError]           = useState<string | null>(null)
+  const pendingSave = useRef<{ userId: string; walletAddress: string; result: Result; ipId?: number } | null>(null)
+  const [needsSave, setNeedsSave] = useState(false)
   const [result, setResult]         = useState<Result | null>(null)
   const [file, setFile]             = useState<File | null>(null)
   const [fileHash, setFileHash]     = useState<string | null>(null)
@@ -128,7 +133,11 @@ export default function RegisterRightPage() {
   useEffect(() => {
     if (!user) return
     getKYCStatus().then(data => {
-      setKycStatusVal(data?.kyc_status ?? 'none')
+      const status = data?.kyc_status ?? 'none'
+      const needsSelfie = Boolean(data?.id_document_url && !data.kyc_selfie_path &&
+        (status === 'verified' || status === 'pending'))
+      setKycNeedsSelfie(needsSelfie)
+      setKycStatusVal(!data?.id_document_url && status === 'verified' ? 'none' : needsSelfie ? 'pending' : status)
       setKycCheckDone(true)
     }).catch(() => {
       setKycStatusVal('none')
@@ -158,11 +167,28 @@ export default function RegisterRightPage() {
     setKycLoading(true)
     setKycError(null)
     try {
-      await submitKYC(kycNationalId, kycFile) // → src/lib/auth.ts → submitKYC
+      await submitKYC(kycNationalId, kycFile, kycSelfie)
+      setKycNeedsSelfie(!kycSelfie)
+      setKycSelfie(null)
       setKycStatusVal('pending')              // تحويل الواجهة لشاشة "قيد المراجعة"
     } catch(err) {
       console.error(err)
       setKycError(lang === 'ar' ? 'فشل الإرسال، يرجى المحاولة مرة أخرى' : 'Submission failed, please try again')
+    } finally {
+      setKycLoading(false)
+    }
+  }
+
+  const handleCompleteSelfie = async () => {
+    if (!kycSelfie || kycLoading) return
+    setKycLoading(true)
+    setKycError(null)
+    try {
+      await completeKYCSelfie(kycSelfie)
+      setKycNeedsSelfie(false)
+      setKycSelfie(null)
+    } catch {
+      setKycError(lang === 'ar' ? 'تعذّر رفع السيلفي. تأكد من نوع الصورة وحجمها وحاول مجددًا.' : 'Could not upload the selfie. Check the file type and size and try again.')
     } finally {
       setKycLoading(false)
     }
@@ -192,13 +218,26 @@ export default function RegisterRightPage() {
                 <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
               </svg>
             </div>
-            <h2 className="kyc-title">{lang === 'ar' ? 'طلبك قيد المراجعة' : 'Your Request is Under Review'}</h2>
+            <h2 className="kyc-title">{kycNeedsSelfie
+              ? (lang === 'ar' ? 'أكمل التحقق بإضافة السيلفي' : 'Add a selfie to complete verification')
+              : (lang === 'ar' ? 'طلبك قيد المراجعة' : 'Your Request is Under Review')}</h2>
+            {!kycNeedsSelfie && (
             <p className="kyc-subtitle">
               {lang === 'ar'
                 ? 'تم استلام بيانات هويتك وهي قيد المراجعة من قِبل الإدارة. ستُرسل لك إشعاراً عند الموافقة.'
                 : 'Your identity documents have been received and are under review. You will be notified once approved.'}
             </p>
+            )}
           </div>
+          {kycNeedsSelfie && (
+            <>
+              <KYCSelfieField key="complete" onChange={setKycSelfie} required disabled={kycLoading} />
+              {kycError && <p className="kyc-error" role="alert">{kycError}</p>}
+              <button type="button" className="kyc-submit-btn" onClick={handleCompleteSelfie} disabled={!kycSelfie || kycLoading}>
+                {lang === 'ar' ? 'إرسال السيلفي للمراجعة' : 'Send selfie for review'}
+              </button>
+            </>
+          )}
           <Link to="/" className="kyc-back">{lang === 'ar' ? '← العودة للرئيسية' : '← Back to Home'}</Link>
         </motion.div>
       </div>
@@ -328,6 +367,7 @@ export default function RegisterRightPage() {
             )
           })()}
 
+          <KYCSelfieField onChange={setKycSelfie} disabled={kycLoading} />
           {kycError && <p className="kyc-error">{kycError}</p>}
 
           <div className="kyc-privacy">
@@ -456,44 +496,51 @@ export default function RegisterRightPage() {
   // 2. saveCertToSupabase → يحفظ الشهادة في جدول Rights
   // 3. uploadIPFile → يرفع الملف لـ Supabase Storage
   const handleRegister = async () => {
-    if (!wallet.isConnected || !wallet.isSepolia) return
+    const pending = pendingSave.current
+    if (!user || processing || (pending && pending.userId !== user.id)) return
+    if (!pending && (!wallet.isConnected || !wallet.isSepolia || !wallet.address || !fileHash)) return
+
     setProcessing(true)
     setError(null)
     try {
-      // الخطوة 1: التسجيل على البلوكشين → src/lib/blockchain.ts → registerIPOnChain
-      const res = await registerIPOnChain({
+      const identity = await getKYCStatus()
+      if (identity?.kyc_status !== 'verified' || !identity.id_document_url || !identity.kyc_selfie_path) {
+        setKycNeedsSelfie(Boolean(identity?.id_document_url && !identity.kyc_selfie_path &&
+          (identity.kyc_status === 'verified' || identity.kyc_status === 'pending')))
+        setKycStatusVal(identity?.kyc_status === 'verified'
+          ? (identity.id_document_url ? 'pending' : 'none')
+          : identity?.kyc_status ?? 'none')
+        return
+      }
+      const walletAddress = pending?.walletAddress ?? wallet.address!
+      const res = pending?.result ?? await registerIPOnChain({
         title: form.title,
         ipType: form.ipType,
         description: form.description,
         holderName: form.holderName,
-        ownerAddress: wallet.address!,
+        ownerAddress: walletAddress,
         fileHash: fileHash!,
       })
+      const save = pending ?? { userId: user.id, walletAddress, result: res, ipId: undefined }
+      pendingSave.current = save
 
-      if (user) {
-        try {
-          // الخطوة 2: حفظ الشهادة في Supabase → src/lib/supabase-ipr.ts → saveCertToSupabase
-          const { ipId } = await saveCertToSupabase({
-            userId:         user.id,
-            walletAddress:  wallet.address!,
-            title:          form.title,
-            ipType:         form.ipType,
-            description:    form.description,
-            holderName:     form.holderName,
-            holderEmail:    form.holderEmail || undefined,
-            extraFields:    buildExtraFields(),
-            perceptualHash: pHash ?? undefined,
-            result:         res,
-          })
-          if (file) {
-            // الخطوة 3: رفع الملف لـ Storage → src/lib/supabase-ipr.ts → uploadIPFile
-            try { await uploadIPFile(file, res.certId, ipId) } catch (e) { console.error('File upload error:', e) }
-          }
-        } catch (sbErr: any) {
-          console.error('Supabase save error:', sbErr)
-          // إظهار خطأ Supabase في الواجهة مع إبقاء نجاح البلوكشين
-          setError('⚠️ تم التسجيل على البلوكشين لكن فشل الحفظ في قاعدة البيانات: ' + (sbErr?.message ?? JSON.stringify(sbErr)))
-        }
+      const { ipId } = await saveCertToSupabase({
+        userId:         save.userId,
+        walletAddress:  save.walletAddress,
+        title:          form.title,
+        ipType:         form.ipType,
+        description:    form.description,
+        holderName:     form.holderName,
+        holderEmail:    form.holderEmail || undefined,
+        extraFields:    buildExtraFields(),
+        perceptualHash: pHash ?? undefined,
+        result:         res,
+      }, save)
+      pendingSave.current = null
+      setNeedsSave(false)
+
+      if (file) {
+        try { await uploadIPFile(file, res.certId, ipId) } catch (e) { console.error('File upload error:', e) }
       }
 
       setResult(res)
@@ -503,7 +550,11 @@ export default function RegisterRightPage() {
       const msg = (err as Error).message ?? ''
       playError()          // صوت خطأ → src/lib/sounds.ts
       // ── ترجمة رسائل خطأ MetaMask / البلوكشين ──
-      if (msg.toLowerCase().includes('user rejected') || msg.toLowerCase().includes('rejected')) {
+      if (pendingSave.current) {
+        console.error('Supabase save error:', err)
+        setNeedsSave(true)
+        setError(t('rr.err.save'))
+      } else if (msg.toLowerCase().includes('user rejected') || msg.toLowerCase().includes('rejected')) {
         setError(t('rr.err.rejected'))   // رفض المستخدم المعاملة في MetaMask
       } else if (msg.toLowerCase().includes('already registered') || msg.toLowerCase().includes('execution reverted')) {
         setError(t('rr.err.duplicate'))  // الهاش موجود مسبقاً في العقد الذكي
@@ -974,7 +1025,7 @@ export default function RegisterRightPage() {
               </div>
 
               <div className="bc-confirm-actions">
-                <button className="btn-bc-ghost" onClick={() => { setStep('form'); setError(null) }} disabled={processing}>
+                <button className="btn-bc-ghost" onClick={() => { setStep('form'); setError(null) }} disabled={processing || needsSave}>
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                     <path d="m9 18 6-6-6-6" />
                   </svg>
@@ -984,11 +1035,11 @@ export default function RegisterRightPage() {
                 <button
                   className="btn-bc-primary"
                   onClick={handleRegister}
-                  disabled={!wallet.isConnected || !wallet.isSepolia || processing}
+                  disabled={!user || processing || (!needsSave && (!wallet.isConnected || !wallet.isSepolia))}
                 >
                   {processing
                     ? <><span className="btn-spinner" /> {t('rr.processing')}</>
-                    : <>{t('rr.submit')}</>}
+                    : t(needsSave ? 'rr.retry.save' : 'rr.submit')}
                 </button>
               </div>
             </motion.div>

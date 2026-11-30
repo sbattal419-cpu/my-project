@@ -13,7 +13,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { Link } from 'react-router-dom'
 import { QRCodeSVG } from 'qrcode.react'
 import { fetchCertificate, fetchRegistrationTxHash, verifyByHash, truncateAddress } from '../lib/blockchain'
-import { getCertTxHash } from '../lib/supabase-ipr'
+import { getRightByCertId } from '../lib/supabase-ipr'
 import { IP_TYPES, BLOCKCHAIN } from '../config/blockchain.config'
 import { useLang } from '../context/LanguageContext'
 import InfoTip from '../components/InfoTip'
@@ -208,9 +208,12 @@ export default function VerifyPage() {
         if (id === '0') throw new Error('no_hash')
         certId = id
       }
-      const data = await fetchCertificate(certId)
-      const txHash = (await getCertTxHash(certId)) ?? (await fetchRegistrationTxHash(certId))
-      setCert(txHash ? { ...data, txHash } : data)
+      const [data, right] = await Promise.all([fetchCertificate(certId), getRightByCertId(certId)])
+      const txHash = right?.tx_hash || await fetchRegistrationTxHash(certId)
+      const holderName = right?.wallet_address?.toLowerCase() === data.owner.toLowerCase()
+        ? right.holder_name
+        : data.holderName
+      setCert({ ...data, holderName, ...(txHash ? { txHash } : {}) })
     } catch (err) {
       const msg = (err as Error).message ?? ''
       if (msg === 'no_hash') {

@@ -182,20 +182,35 @@ export async function uploadIDDocument(file: File, userId: string): Promise<void
 // 1. رفع الملف → id-documents/{userId}/id-kyc.{ext}
 // 2. تحديث profiles: national_id + id_document_url + kyc_status='pending'
 // يُستخدم في: RegisterRightPage → نموذج KYC Gate
-export async function submitKYC(nationalId: string, documentFile: File): Promise<void> {
+export const KYC_SELFIE_BUCKET = 'kyc-selfies'
+export const KYC_SELFIE_TYPES = 'image/jpeg,image/png,image/webp'
+
+async function uploadKYCSelfie(userId: string, file: File) {
+  if (!KYC_SELFIE_TYPES.split(',').includes(file.type) || !file.size || file.size > 10 * 1024 * 1024) {
+    throw new Error('Invalid selfie file')
+  }
+  const path = `${userId}/${crypto.randomUUID()}`
+  const { error } = await supabase.storage.from(KYC_SELFIE_BUCKET)
+    .upload(path, file, { contentType: file.type })
+  if (error) throw error
+  return path
+}
+
+export async function submitKYC(nationalId: string, documentFile: File, selfie?: File | null): Promise<void> {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) throw new Error('يجب تسجيل الدخول أولاً')
 
   const ext  = documentFile.name.split('.').pop() ?? 'jpg'
-  const path = `${user.id}/id-kyc.${ext}` // مسار فريد لكل مستخدم
+  const path = `${user.id}/id-kyc-${crypto.randomUUID()}.${ext}`
 
   // رفع الملف لـ Storage
   const { error: uploadErr } = await supabase.storage
     .from('id-documents')
-    .upload(path, documentFile, { upsert: true, contentType: documentFile.type })
+    .upload(path, documentFile, { contentType: documentFile.type })
   if (uploadErr) throw uploadErr
 
   const { data: urlData } = supabase.storage.from('id-documents').getPublicUrl(path) // رابط الملف
+  const selfiePath = selfie ? await uploadKYCSelfie(user.id, selfie) : null
 
   // حفظ بيانات KYC في جدول profiles
   const { error: dbErr } = await supabase
@@ -203,32 +218,53 @@ export async function submitKYC(nationalId: string, documentFile: File): Promise
     .update({
       national_id:      nationalId.trim(),    // رقم الهوية الوطنية
       id_document_url:  urlData.publicUrl,    // رابط صورة الوثيقة
+      kyc_selfie_path:  selfiePath,
       kyc_status:       'pending',            // في انتظار مراجعة الأدمن
       kyc_submitted_at: new Date().toISOString(),
       kyc_note:         null,                 // يُملأ من الأدمن عند القبول/الرفض
     })
-    .eq('auth_user_id', user.id) // تحديث صف المستخدم الحالي فقط
+    .eq('auth_user_id', user.id)
+    .select('auth_user_id').single()
   if (dbErr) throw dbErr
+}
+
+export async function completeKYCSelfie(file: File): Promise<void> {
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) throw new Error('Sign in to complete identity verification')
+  const selfiePath = await uploadKYCSelfie(user.id, file)
+  const { error } = await supabase.from('profiles').update({
+    kyc_selfie_path: selfiePath,
+    kyc_status: 'pending',
+    kyc_submitted_at: new Date().toISOString(),
+    kyc_note: null,
+  }).eq('auth_user_id', user.id).in('kyc_status', ['pending', 'verified'])
+    .is('kyc_selfie_path', null).not('id_document_url', 'is', null)
+    .select('auth_user_id').single()
+  if (error) throw error
 }
 
 // ── getKYCStatus ──────────────────────────────────────────────
 // جلب حالة KYC الحالية من جدول profiles
 // القيم المحتملة لـ kyc_status: 'none' | 'pending' | 'verified' | 'rejected'
 // يُستخدم في: RegisterRightPage → تحديد أي شاشة تُعرض (gate / pending / form)
-export async function getKYCStatus(): Promise<{
+export interface KYCStatus {
   national_id: string | null
   kyc_status: string | null
   kyc_note: string | null
   id_document_url: string | null
-} | null> {
+  kyc_selfie_path: string | null
+}
+
+export async function getKYCStatus(): Promise<KYCStatus | null> {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return null
 
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('profiles')
-    .select('national_id, kyc_status, kyc_note, id_document_url')
+    .select('national_id, kyc_status, kyc_note, id_document_url, kyc_selfie_path')
     .eq('auth_user_id', user.id) // جلب صف المستخدم الحالي فقط
-    .single()
+    .maybeSingle()
 
+  if (error) throw error
   return data
 }

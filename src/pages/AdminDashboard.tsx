@@ -9,7 +9,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { supabase } from '../lib/supabase'
 import { createNotification } from '../lib/supabase-ipr'
-import { signOut } from '../lib/auth'
+import { KYC_SELFIE_BUCKET, signOut } from '../lib/auth'
 import { compileAndDeploy, saveManualAddress } from '../lib/deploy'
 import { getContractAddress, isContractDeployed } from '../lib/blockchain'
 import { supabaseAdmin } from '../lib/supabase-admin'
@@ -51,6 +51,7 @@ interface UserRow {
   created_at: string
   national_id: string | null
   id_document_url: string | null
+  kyc_selfie_path: string | null
   kyc_status: string | null
   kyc_note: string | null
 }
@@ -125,10 +126,13 @@ export default function AdminDashboard() {
   const [kycRevokeNote,    setKycRevokeNote]    = useState('')                              // ملاحظة الإلغاء → تُرسَل في الإشعار
   const [kycImageModal, setKycImageModal] = useState<{ url: string; loading: boolean } | null>(null) // { url=signed URL, loading=جاري الجلب }
 
-  // handleViewKYCImage — يفتح مودال عرض صورة هوية المستخدم
-  // bucket عام → الرابط المخزّن يعمل مباشرة
-  const handleViewKYCImage = (docUrl: string) => {
-    setKycImageModal({ url: docUrl, loading: false })
+  const handleViewKYCAttachment = async (bucket: string, path: string) => {
+    const { data, error } = await supabase.storage.from(bucket).createSignedUrl(path, 120)
+    if (error || !data) {
+      showToast('تعذّر فتح مرفق التحقق من الهوية', false)
+      return
+    }
+    setKycImageModal({ url: data.signedUrl, loading: false })
   }
 
   // ── فحص صلاحية الأدمن من جدول profiles ──────────────────────
@@ -162,7 +166,7 @@ export default function AdminDashboard() {
       db.from('Rights')
         .select('*')
         .order('created_at', { ascending: false }).limit(50),
-      db.from('profiles').select('id,auth_user_id,full_name,email,role,created_at,national_id,id_document_url,kyc_status,kyc_note').order('created_at', { ascending: false }),
+      db.from('profiles').select('id,auth_user_id,full_name,email,role,created_at,national_id,id_document_url,kyc_selfie_path,kyc_status,kyc_note').order('created_at', { ascending: false }),
       db.from('Ip_files')
         .select('id,ip_id,file_name,file_type,uploaded_at')
         .order('uploaded_at', { ascending: false }).limit(100),
@@ -217,10 +221,17 @@ export default function AdminDashboard() {
 
   // handleKYCApprove — قبول طلب التحقق من الهوية (KYC)
   const handleKYCApprove = async (u: UserRow) => {
+    if (!u.id_document_url || !u.kyc_selfie_path ||
+        !window.confirm('هل راجعت وثيقة الهوية وطابقت صورة الوجه مع السيلفي؟')) return
     setKycActionLoading(u.id)
     try {
-      const err = await kycDirectUpdate(u.id, { kyc_status: 'verified', kyc_note: null })
-      if (err) { showToast(`خطأ: ${err}`, false); return }
+      const { error } = await supabase.rpc('approve_kyc_with_selfie', {
+        target_profile_id: u.id,
+        reviewed_id_document: u.id_document_url,
+        reviewed_selfie: u.kyc_selfie_path,
+      })
+      if (error) { showToast(`تعذّر اعتماد الطلب. ${error.message}`, false); return }
+      setUsers(us => us.map(x => x.id === u.id ? { ...x, kyc_status: 'verified' } : x))
       if (u.auth_user_id) {
         await createNotification({
           authUserId: u.auth_user_id,
@@ -229,7 +240,6 @@ export default function AdminDashboard() {
           type: 'success',
         })
       }
-      setUsers(us => us.map(x => x.id === u.id ? { ...x, kyc_status: 'verified' } : x))
       showToast('تم التحقق من هوية المستخدم وإرسال الإشعار', true)
     } catch (e: unknown) {
       showToast(`خطأ: ${e instanceof Error ? e.message : 'غير معروف'}`, false)
@@ -273,7 +283,7 @@ export default function AdminDashboard() {
     const note = kycRevokeNote.trim() || 'تم إلغاء توثيق هويتك من قِبل الإدارة'
     setKycActionLoading(u.id)
     try {
-      const err = await kycDirectUpdate(u.id, { kyc_status: 'none', kyc_note: null, national_id: null, id_document_url: null })
+      const err = await kycDirectUpdate(u.id, { kyc_status: 'none', kyc_note: null, national_id: null, id_document_url: null, kyc_selfie_path: null })
       if (err) { showToast(`خطأ: ${err}`, false); return }
       if (u.auth_user_id) {
         await createNotification({
@@ -283,7 +293,7 @@ export default function AdminDashboard() {
           type: 'error',
         })
       }
-      setUsers(us => us.map(x => x.id === u.id ? { ...x, kyc_status: 'none', kyc_note: null, national_id: null, id_document_url: null } : x))
+      setUsers(us => us.map(x => x.id === u.id ? { ...x, kyc_status: 'none', kyc_note: null, national_id: null, id_document_url: null, kyc_selfie_path: null } : x))
       showToast('تم إلغاء التوثيق وإرسال الإشعار للمستخدم', true)
       setKycRevokeModal(null)
       setKycRevokeNote('')
@@ -340,7 +350,7 @@ export default function AdminDashboard() {
             <div style={{ textAlign: 'center', padding: '12px 0' }}>
               {kycImageModal.loading ? (
                 <div className="bc-spinner" style={{ margin: '40px auto' }} />
-              ) : kycImageModal.url.toLowerCase().endsWith('.pdf') ? (
+              ) : kycImageModal.url.split('?')[0].toLowerCase().endsWith('.pdf') ? (
                 <a href={kycImageModal.url} target="_blank" rel="noreferrer" className="adm-doc-link" style={{ fontSize: 16 }}>
                   فتح ملف PDF
                 </a>
@@ -520,19 +530,27 @@ export default function AdminDashboard() {
                     <td className="adm-td-email">{u.email || '—'}</td>
                     <td className="adm-td-mono" dir="ltr">{u.national_id || '—'}</td>
                     <td>
-                      {/* button بدل <a> — bucket خاص لا يدعم الرابط المباشر → handleViewKYCImage تجلب signed URL */}
                       {u.id_document_url ? (
-                        <button className="adm-doc-link" style={{ background: 'none', border: 'none', cursor: 'pointer' }} onClick={() => handleViewKYCImage(u.id_document_url!)}>
+                        <button className="adm-doc-link" style={{ background: 'none', border: 'none', cursor: 'pointer' }}
+                          onClick={() => void handleViewKYCAttachment('id-documents', u.id_document_url!.split('/id-documents/')[1] ?? '')}>
                           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                             <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>
                           </svg>
-                          عرض
+                          عرض الهوية
                         </button>
                       ) : '—'}
+                      {u.kyc_selfie_path && (
+                        <button type="button" className="adm-doc-link"
+                          onClick={() => void handleViewKYCAttachment(KYC_SELFIE_BUCKET, u.kyc_selfie_path!)}>
+                          عرض السيلفي
+                        </button>
+                      )}
                     </td>
                     <td>
-                      {u.kyc_status === 'verified' && <span className="adm-kyc-badge adm-kyc-verified">✓ موثّق</span>}
-                      {u.kyc_status === 'pending'  && <span className="adm-kyc-badge adm-kyc-pending">⏳ قيد المراجعة</span>}
+                      {u.kyc_status === 'verified' && u.kyc_selfie_path && <span className="adm-kyc-badge adm-kyc-verified">✓ موثّق</span>}
+                      {(u.kyc_status === 'pending' || (u.kyc_status === 'verified' && !u.kyc_selfie_path)) && (
+                        <span className="adm-kyc-badge adm-kyc-pending">{u.kyc_selfie_path ? '⏳ قيد المراجعة' : 'بانتظار السيلفي'}</span>
+                      )}
                       {u.kyc_status === 'rejected' && (
                         <div>
                           <span className="adm-kyc-badge adm-kyc-rejected">✕ مرفوض</span>
@@ -545,10 +563,10 @@ export default function AdminDashboard() {
                         <div className="adm-actions">
                           <button
                             className="adm-btn-approve"
-                            disabled={kycActionLoading === u.id}
+                            disabled={kycActionLoading === u.id || !u.id_document_url || !u.kyc_selfie_path}
                             onClick={() => handleKYCApprove(u)}
                           >
-                            {kycActionLoading === u.id ? <span className="btn-spinner" style={{ width: 12, height: 12, borderWidth: 2 }} /> : '✓'} قبول
+                            {kycActionLoading === u.id ? <span className="btn-spinner" style={{ width: 12, height: 12, borderWidth: 2 }} /> : '✓'} تأكيد المطابقة واعتماد الهوية
                           </button>
                           <button
                             className="adm-btn-reject"

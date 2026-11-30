@@ -12,9 +12,7 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import InfoTip from '../components/InfoTip'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Link } from 'react-router-dom'
-import { useWallet } from '../hooks/useWallet'
-import { fetchOwnerCertificates } from '../lib/blockchain'
-import { getUserCerts, transferCertificateAndSync, type RightsRow } from '../lib/supabase-ipr'
+import { certificateOwnershipChanged, CertificateTransferError, getUserCerts, transferCertificateAndSync } from '../lib/supabase-ipr'
 import { useAuth } from '../context/AuthContext'
 import { useLang } from '../context/LanguageContext'
 import { IP_TYPES, BLOCKCHAIN } from '../config/blockchain.config'
@@ -177,91 +175,86 @@ function CertCard({ cert, onTransfer }: { cert: CertificateData; onTransfer: () 
 }
 
 export default function CertificatesPage() {
-  const wallet  = useWallet()
   const { user } = useAuth()
   const { t } = useLang()
   const [certs, setCerts] = useState<CertificateData[]>([])
-  const [source, setSource] = useState<'supabase' | 'blockchain'>('blockchain')
   const [loading, setLoading] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [transferCertId, setTransferCertId] = useState<string | null>(null)
   const [toAddress, setToAddress] = useState('')
+  const [recipientName, setRecipientName] = useState('')
+  const [recipientEmail, setRecipientEmail] = useState('')
   const [transferring, setTransferring] = useState(false)
   const [transferError, setTransferError] = useState<string | null>(null)
   const [transferSuccess, setTransferSuccess] = useState(false)
 
-  const isReady = wallet.isConnected && wallet.isSepolia
-
-  // loadCerts — جلب الشهادات من البلوكشين أو Supabase
-  // إذا في محفظة متصلة → fetchOwnerCertificates من البلوكشين (مصدر الحقيقة الفعلي للملكية،
-  //   يعكس أي عملية نقل ملكية صحيحة — بعكس Supabase التي لا تُحدَّث تلقائياً عند النقل)
-  // إذا لا محفظة متصلة لكن user مسجّل → getUserCerts من Supabase (سجل تاريخي بالحساب،
-  //   تقريبي وقد لا يعكس آخر عمليات نقل حصلت من محفظة أخرى)
-
-  // userId مستخرج مسبقاً من user?.id لتجنب حلقة تحميل لانهائية:
-  // user هو كائن Object يتغير reference عند كل render حتى لو البيانات نفسها
-  // → وضعه في deps useCallback يُعيد إنشاء loadCerts كل render → useEffect يستدعيه كل render
-  // الحل: استخدم userId (string | null) بدلاً من user في الـ deps
   const userId = user?.id ?? null
+  const loadRequest = useRef(0)
 
   const loadCerts = useCallback(async () => {
+    if (!userId) {
+      setCerts([])
+      return
+    }
+
+    const request = ++loadRequest.current
     setLoading(true)
     setLoadError(null)
     try {
-      if (wallet.address) {
-        // المحفظة المتصلة هي مصدر الحقيقة الحالي للملكية — تعكس أي نقل ملكية فوراً
-        setSource('blockchain')
-        const data = await fetchOwnerCertificates(wallet.address)
-        setCerts(data)
-      } else if (userId) {
-        // لا محفظة متصلة: نعرض سجل Supabase كتقريب (قد لا يعكس نقل ملكية حديث)
-        const rows = await getUserCerts(userId)
-        setSource('supabase')
-        setCerts(rows.map((r: RightsRow) => ({
-          certId:       r.cert_id,
-          owner:        r.wallet_address,
-          documentHash: r.document_hash,
-          ipType:       r.ip_type,
-          title:        r.title,
-          description:  r.description,
-          holderName:   r.holder_name,
-          registeredAt: new Date(r.created_at),
-          isValid:      true,
-          txHash:       r.tx_hash,
-        })))
-      }
+      const rows = await getUserCerts(userId)
+      if (request !== loadRequest.current) return
+      setCerts(rows.map(r => ({
+        certId:       r.cert_id,
+        owner:        r.wallet_address,
+        documentHash: r.document_hash,
+        ipType:       r.ip_type,
+        title:        r.title,
+        description:  r.description,
+        holderName:   r.holder_name,
+        registeredAt: new Date(r.created_at),
+        isValid:      true,
+        txHash:       r.tx_hash,
+      })))
     } catch (err) {
-      setLoadError((err as Error).message || 'فشل تحميل الشهادات')
+      if (request === loadRequest.current) setLoadError((err as Error).message || 'فشل تحميل الشهادات')
     } finally {
-      setLoading(false)
+      if (request === loadRequest.current) setLoading(false)
     }
-  }, [userId, wallet.address]) // userId و wallet.address فقط — لا user كاملاً
+  }, [userId])
 
   useEffect(() => {
-    if (userId || (isReady && wallet.address)) {
-      loadCerts()
+    void loadCerts()
+    window.addEventListener(certificateOwnershipChanged, loadCerts)
+    window.addEventListener('focus', loadCerts)
+    return () => {
+      loadRequest.current++
+      window.removeEventListener(certificateOwnershipChanged, loadCerts)
+      window.removeEventListener('focus', loadCerts)
     }
-  }, [userId, isReady, wallet.address]) // loadCerts محذوف من الـ deps لأنه مشتق منهم
+  }, [loadCerts])
 
   // handleTransfer — نقل ملكية شهادة على البلوكشين
   // يستدعي transferCertificateAndSync (بلوكشين + مزامنة Supabase معاً) ثم يُعيد تحميل الشهادات
   const handleTransfer = async () => {
-    if (!transferCertId || !toAddress.trim()) return
+    if (!transferCertId || !toAddress.trim() || !recipientName.trim() || !recipientEmail.trim() || transferring) return
     setTransferring(true)
     setTransferError(null)
     setTransferSuccess(false)
     try {
-      await transferCertificateAndSync(transferCertId, toAddress.trim())
+      await transferCertificateAndSync(transferCertId, { address: toAddress, name: recipientName, email: recipientEmail })
       setTransferSuccess(true)
       setTimeout(() => {
         setTransferCertId(null)
         setToAddress('')
+        setRecipientName('')
+        setRecipientEmail('')
         setTransferSuccess(false)
-        loadCerts()
       }, 2000)
     } catch (err) {
       const msg = (err as Error).message ?? ''
-      if (msg.toLowerCase().includes('user rejected') || msg.toLowerCase().includes('rejected')) {
+      if (err instanceof CertificateTransferError) {
+        setTransferError(t(err.translationKey))
+      } else if (msg.toLowerCase().includes('rejected')) {
         setTransferError(t('my.err.rejected'))
       } else {
         setTransferError(t('my.err.failed'))
@@ -275,6 +268,8 @@ export default function CertificatesPage() {
     if (transferring) return
     setTransferCertId(null)
     setToAddress('')
+    setRecipientName('')
+    setRecipientEmail('')
     setTransferError(null)
     setTransferSuccess(false)
   }
@@ -312,16 +307,16 @@ export default function CertificatesPage() {
           <p className="bc-page-desc">{t('my.page.desc')}</p>
         </div>
 
-        {!isReady && !userId ? (
+        {!userId ? (
           <div className="bc-wallet-prompt-card">
             <div className="bc-wpc-icon">
               <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
                 <rect x="2" y="7" width="20" height="14" rx="2" ry="2" /><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" />
               </svg>
             </div>
-            <h2 className="bc-wpc-title">{t('my.wallet.req')}</h2>
-            <p className="bc-wpc-desc">{t('my.wallet.desc')}</p>
-            <WalletConnect />
+            <h2 className="bc-wpc-title">{t('my.login.req')}</h2>
+            <p className="bc-wpc-desc">{t('my.login.desc')}</p>
+            <Link to="/login" className="btn-bc-primary">{t('nav.login')}</Link>
           </div>
         ) : loading ? (
           <div className="bc-loading-state">
@@ -347,9 +342,6 @@ export default function CertificatesPage() {
           <>
             <div className="bc-certs-header">
               <span className="bc-certs-count">{certs.length} {t('my.cert.registered')}</span>
-              <span className="bc-source-badge" title={source === 'supabase' ? 'Supabase' : 'Blockchain'}>
-                {source === 'supabase' ? '⚡ Supabase' : '⛓ Blockchain'}
-              </span>
               <button className="btn-bc-outline btn-bc-sm" onClick={loadCerts} disabled={loading}>
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                   <polyline points="23 4 23 10 17 10" /><polyline points="1 20 1 14 7 14" />
@@ -412,14 +404,27 @@ export default function CertificatesPage() {
                   <p className="bc-modal-desc">{t('my.modal.desc')}</p>
 
                   <div className="bc-form-group">
-                    <label className="bc-label">{t('my.wallet.recipient')}</label>
+                    <label className="bc-label" htmlFor="transfer-recipient-wallet">{t('my.wallet.recipient')}</label>
                     <input
+                      id="transfer-recipient-wallet"
                       className="bc-input bc-mono"
+                      dir="ltr"
                       placeholder="0x..."
                       value={toAddress}
                       onChange={e => setToAddress(e.target.value)}
                       disabled={transferring}
                     />
+                  </div>
+
+                  <div className="bc-form-group">
+                    <label className="bc-label" htmlFor="transfer-recipient-name">{t('my.recipient.name')}</label>
+                    <input id="transfer-recipient-name" className="bc-input" value={recipientName}
+                      onChange={e => setRecipientName(e.target.value)} disabled={transferring} />
+                  </div>
+                  <div className="bc-form-group">
+                    <label className="bc-label" htmlFor="transfer-recipient-email">{t('my.recipient.email')}</label>
+                    <input id="transfer-recipient-email" className="bc-input" type="email" dir="ltr" value={recipientEmail}
+                      onChange={e => setRecipientEmail(e.target.value)} disabled={transferring} />
                   </div>
 
                   {transferError && (
@@ -440,7 +445,7 @@ export default function CertificatesPage() {
                     <button
                       className="btn-bc-primary"
                       onClick={handleTransfer}
-                      disabled={!toAddress.trim() || transferring}
+                      disabled={!toAddress.trim() || !recipientName.trim() || !recipientEmail.trim() || transferring}
                     >
                       {transferring
                         ? <><span className="btn-spinner" /> {t('my.transferring')}</>

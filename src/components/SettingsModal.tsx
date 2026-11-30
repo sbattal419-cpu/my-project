@@ -13,7 +13,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { useAuth } from '../context/AuthContext'
 import { useLang } from '../context/LanguageContext'
 import { updateProfile, updatePassword, uploadAvatar, updateEmail, updatePhone } from '../lib/auth'
-import { getUserCerts, transferCertificateAndSync, type RightsRow } from '../lib/supabase-ipr'
+import { CertificateTransferError, getUserCerts, transferCertificateAndSync, type RightsRow } from '../lib/supabase-ipr'
 
 export type SettingsSection = 'profile' | 'password' | 'language' | 'transfer'
 
@@ -295,65 +295,99 @@ function TransferSection() {
   const { t } = useLang()
   const [rights, setRights] = useState<RightsRow[]>([])                            // قائمة شهادات المستخدم من Supabase
   const [loading, setLoading] = useState(true)                                      // جارٍ تحميل الشهادات
+  const [loadFailed, setLoadFailed] = useState(false)
   const [selectedId, setSelectedId] = useState('')                                  // cert_id الشهادة المختارة للنقل
   const [newWallet, setNewWallet] = useState('')                                    // عنوان محفظة المالك الجديد (0x...)
+  const [recipientName, setRecipientName] = useState('')
+  const [recipientEmail, setRecipientEmail] = useState('')
   const [transferring, setTransferring] = useState(false)                           // جارٍ تنفيذ عملية النقل
   const [done, setDone] = useState(false)                                           // true = ظهرت رسالة النجاح
   const [err, setErr] = useState('')                                                // رسالة خطأ النقل
 
-  // اجلب شهادات المستخدم فور تحميل القسم
+  const userId = user?.id
   useEffect(() => {
-    if (!user) return
-    getUserCerts(user.id)
+    if (!userId) return
+    let active = true
+    getUserCerts(userId)
       .then(data => {
-        setRights(data)
-        if (data[0]) setSelectedId(data[0].cert_id)                                // اختر الشهادة الأولى تلقائياً
+        if (active) setRights(data)
       })
-      .catch(() => {})
-      .finally(() => setLoading(false))
-  }, [user])
+      .catch(() => { if (active) setLoadFailed(true) })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [userId])
 
   // ── handleTransfer — نقل ملكية الشهادة ──────────────────────────────────────
   // transferCertificateAndSync (src/lib/supabase-ipr.ts): بلوكشين + مزامنة Supabase معاً
   // نفس نقطة الدخول المستخدمة من CertificatesPage — منطق موحّد بمكان واحد
   const handleTransfer = async () => {
-    if (!newWallet.trim() || !selectedId) return                                    // تحقق أن الحقول غير فارغة
+    if (!newWallet.trim() || !recipientName.trim() || !recipientEmail.trim() || !selectedId || transferring) return
     setErr(''); setTransferring(true)
     try {
-      await transferCertificateAndSync(selectedId, newWallet.trim())
+      await transferCertificateAndSync(selectedId, { address: newWallet, name: recipientName, email: recipientEmail })
+      const remaining = rights.filter(right => right.cert_id !== selectedId)
+      setRights(remaining)
+      setSelectedId('')
+      setRecipientName('')
+      setRecipientEmail('')
       setDone(true); setNewWallet('')
       setTimeout(() => setDone(false), 3000)                                        // أخفِ رسالة النجاح بعد 3 ثوانٍ
     } catch (e) {
-      // "rejected" = المستخدم رفض التوقيع في MetaMask
-      setErr((e as Error).message?.includes('rejected') ? 'تم رفض المعاملة من المحفظة' : t('error'))
+      if (e instanceof CertificateTransferError) {
+        setErr(t(e.translationKey))
+      } else {
+        setErr(t((e as Error).message?.includes('rejected') ? 'my.err.rejected' : 'my.err.failed'))
+      }
     } finally { setTransferring(false) }
   }
 
   if (loading) return <div className="set-section"><div className="bc-spinner" /></div>
-  if (rights.length === 0) return <div className="set-section"><p className="set-empty">{t('tr.none')}</p></div>
+  if (loadFailed) return <p className="set-error" role="alert">{t('my.err.load')}</p>
+  if (rights.length === 0) return (
+    <div className="set-section">
+      {done && <p className="set-success">{t('tr.done')}</p>}
+      <p className="set-empty">{t('tr.none')}</p>
+    </div>
+  )
 
   return (
     <div className="set-section">
-      <div className="set-field">
-        <label className="set-label">{t('tr.select')}</label>
-        <select className="set-input set-select" value={selectedId} onChange={e => setSelectedId(e.target.value)}>
-          {rights.map(r => (
-            <option key={r.cert_id} value={r.cert_id}>#{r.cert_id} — {r.title}</option>
+      <fieldset className="set-cert-picker" disabled={transferring}>
+        <legend className="set-label">{t('tr.select')}</legend>
+        <div className="set-cert-options">
+          {rights.map(right => (
+            <label key={right.id} className="set-input set-cert-option">
+              <input type="radio" name="certificate-to-transfer" value={right.cert_id}
+                checked={selectedId === right.cert_id}
+                onChange={() => { setSelectedId(right.cert_id); setErr('') }} />
+              <span className="set-cert-title" dir="auto">{right.title}</span>
+              <bdi>#{right.cert_id}</bdi>
+            </label>
           ))}
-        </select>
-      </div>
+        </div>
+      </fieldset>
 
       <div className="set-field">
-        <label className="set-label">{t('tr.wallet')}</label>
-        <input className="set-input" dir="ltr" placeholder="0x..." value={newWallet}
-          onChange={e => setNewWallet(e.target.value)} />
+        <label className="set-label" htmlFor="settings-recipient-wallet">{t('tr.wallet')}</label>
+        <input id="settings-recipient-wallet" className="set-input" dir="ltr" placeholder="0x..." value={newWallet}
+          onChange={e => setNewWallet(e.target.value)} disabled={transferring} />
+      </div>
+      <div className="set-field">
+        <label className="set-label" htmlFor="settings-recipient-name">{t('my.recipient.name')}</label>
+        <input id="settings-recipient-name" className="set-input" value={recipientName}
+          onChange={e => setRecipientName(e.target.value)} disabled={transferring} />
+      </div>
+      <div className="set-field">
+        <label className="set-label" htmlFor="settings-recipient-email">{t('my.recipient.email')}</label>
+        <input id="settings-recipient-email" className="set-input" type="email" dir="ltr" value={recipientEmail}
+          onChange={e => setRecipientEmail(e.target.value)} disabled={transferring} />
       </div>
 
       {err  && <p className="set-error">{err}</p>}
       {done && <p className="set-success">{t('tr.done')}</p>}
 
       <button className="set-btn-primary set-btn-danger" onClick={handleTransfer}
-        disabled={transferring || !newWallet.trim() || !selectedId}>
+        disabled={transferring || !newWallet.trim() || !recipientName.trim() || !recipientEmail.trim() || !selectedId}>
         {transferring
           ? <><span className="btn-spinner" style={{ width: 14, height: 14, borderWidth: 2 }} />...</>
           : t('tr.btn')}
@@ -431,7 +465,7 @@ export default function SettingsModal({ initialSection, onClose }: Props) {
                 transition={{ duration: 0.18, ease: EASE }}
               >
                 <h3 className="set-section-title">
-                  {t(MENU.find(m => m.key === active)?.tkKey ?? '')}               // عنوان القسم النشط
+                  {t(MENU.find(m => m.key === active)?.tkKey ?? '')}
                 </h3>
                 {/* عرض المكوّن المقابل للقسم النشط */}
                 {active === 'profile'  && <ProfileSection />}

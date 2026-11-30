@@ -6,22 +6,22 @@
 //   فلتر النوع    → ابحث عن typeFilter
 //   البحث بالنص   → ابحث عن query
 //   نافذة التفاصيل → ابحث عن CertDetailModal
-// البيانات: getAllRights() من Supabase (آخر 100 حق)
+// البيانات: getAllRights() من Supabase
 // رابط QR: /registry?cert=123 يفتح الصفحة ويعرض تفاصيل الشهادة تلقائياً
-//          (إن لم تكن ضمن الـ100 الأحدث تُجلب مباشرة بـ getRightByCertId)
+//          (إن لم تكن ضمن القائمة تُجلب مباشرة بـ getRightByCertId)
 // ════════════════════════════════════════════════════════════════
 import { useState, useEffect, useMemo } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useLang } from '../context/LanguageContext'
 import { IP_TYPES } from '../config/blockchain.config'
-import { getAllRights, getRightByCertId, type RightsRow } from '../lib/supabase-ipr'
+import { getAllRights, getRightByCertId, type PublicRight } from '../lib/supabase-ipr'
 
 const EASE = 'easeOut' as const
 
 // ── Right card ────────────────────────────────────────────────────────────────
 // onOpen: يفتح نافذة التفاصيل (النقر على البطاقة أو مسح رمز QR كلاهما يؤدي لنفس النافذة)
-function RightCard({ row, onOpen }: { row: RightsRow; onOpen: (row: RightsRow) => void }) {
+function RightCard({ row, onOpen }: { row: PublicRight; onOpen: (row: PublicRight) => void }) {
   const { t, lang } = useLang()
   const ipType = IP_TYPES[row.ip_type] ?? IP_TYPES[0]
   return (
@@ -61,7 +61,7 @@ function RightCard({ row, onOpen }: { row: RightsRow; onOpen: (row: RightsRow) =
 // نافذة تفاصيل شهادة واحدة — تُفتح بالنقر على بطاقة أو عبر رابط QR (?cert=123)
 // الأنماط inline بالكامل حتى تعمل دون أي تعديل على ملفات CSS
 function CertDetailModal({ row, loading, notFound, onClose }: {
-  row: RightsRow | null
+  row: PublicRight | null
   loading: boolean
   notFound: boolean
   onClose: () => void
@@ -192,27 +192,28 @@ function CertDetailModal({ row, loading, notFound, onClose }: {
 // ── Main page ─────────────────────────────────────────────────────────────────
 export default function PublicRegistryPage() {
   const { t } = useLang()
-  const [rights, setRights] = useState<RightsRow[]>([])
+  const [rights, setRights] = useState<PublicRight[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [query, setQuery] = useState('')
   const [typeFilter, setTypeFilter] = useState<number | null>(null)
 
   // ── فتح شهادة محددة عبر الرابط: /registry?cert=123 (رمز QR على الشهادة المطبوعة)
   const [searchParams, setSearchParams] = useSearchParams()
   const certParam = searchParams.get('cert')
-  const [selected, setSelected] = useState<RightsRow | null>(null)
+  const [selected, setSelected] = useState<PublicRight | null>(null)
   const [certLoading, setCertLoading] = useState(false)
   const [notFound, setNotFound] = useState(false)
 
   useEffect(() => {
     getAllRights()
       .then(setRights)
-      .catch(() => {})
+      .catch(() => setLoadFailed(true))
       .finally(() => setLoading(false))
   }, [])
 
   // يبحث عن الشهادة داخل القائمة المحمّلة أولاً (بدون طلب شبكة)،
-  // وإن لم توجد (أقدم من آخر 100) يجلبها مباشرة من Supabase
+  // وإن لم توجد يجلبها مباشرة من Supabase
   useEffect(() => {
     if (!certParam) { setSelected(null); setNotFound(false); return }
 
@@ -231,7 +232,7 @@ export default function PublicRegistryPage() {
   }, [certParam, rights, loading])
 
   // فتح/إغلاق النافذة عبر الرابط حتى يكون قابلاً للمشاركة والرجوع بزر المتصفح
-  const openCert = (row: RightsRow) => setSearchParams({ cert: String(row.cert_id) })
+  const openCert = (row: PublicRight) => setSearchParams({ cert: String(row.cert_id) })
   const closeCert = () => setSearchParams({})
 
   // filtered — يُحسَّب تلقائياً عند تغيير query أو typeFilter
@@ -275,7 +276,7 @@ export default function PublicRegistryPage() {
           </div>
           <h1 className="bc-page-title">{t('pub.page.title')}</h1>
           <p className="bc-page-desc">{t('pub.page.desc')}</p>
-          {!loading && (
+          {!loading && !loadFailed && (
             <span className="pub-total-badge">{rights.length} {t('pub.total')}</span>
           )}
         </div>
@@ -320,6 +321,8 @@ export default function PublicRegistryPage() {
           <div className="bc-loading-state">
             <div className="bc-spinner" />
           </div>
+        ) : loadFailed ? (
+          <div className="bc-alert bc-alert-error" role="alert">{t('pub.load.error')}</div>
         ) : filtered.length === 0 ? (
           <div className="bc-empty-state">
             <h2 className="bc-empty-title">{t('pub.empty.title')}</h2>

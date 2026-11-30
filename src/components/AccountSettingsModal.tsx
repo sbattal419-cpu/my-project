@@ -13,7 +13,8 @@
 import { useState, useRef, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useAuth } from '../context/AuthContext'
-import { uploadAvatar, updateProfile, updateEmail, updatePassword, verifyCurrentPassword, submitKYC, getKYCStatus } from '../lib/auth'
+import { uploadAvatar, updateProfile, updateEmail, updatePassword, verifyCurrentPassword, completeKYCSelfie, submitKYC, getKYCStatus, type KYCStatus } from '../lib/auth'
+import KYCSelfieField from './KYCSelfieField'
 
 interface Props {
   open: boolean
@@ -59,7 +60,11 @@ export default function AccountSettingsModal({ open, onClose }: Props) {
   const [kycNationalId, setKycNationalId] = useState('')                            // رقم الهوية الوطنية
   const [kycFile, setKycFile] = useState<File | null>(null)                        // ملف صورة الهوية المختار
   const [kycFileName, setKycFileName] = useState('')                               // اسم الملف للعرض في الواجهة فقط
-  const [kycStatus, setKycStatus] = useState<{ national_id: string | null; kyc_status: string | null; kyc_note: string | null; id_document_url: string | null } | null>(null) // بيانات KYC الحالية من جدول profiles
+  const [kycStatus, setKycStatus] = useState<KYCStatus | null>(null)
+  const [kycSelfie, setKycSelfie] = useState<File | null>(null)
+  const kycVerified = kycStatus?.kyc_status === 'verified' && Boolean(kycStatus.id_document_url && kycStatus.kyc_selfie_path)
+  const kycNeedsSelfie = Boolean(kycStatus?.id_document_url && !kycStatus.kyc_selfie_path &&
+    (kycStatus.kyc_status === 'pending' || kycStatus.kyc_status === 'verified'))
   const [kycSectionStatus, setKycSectionStatus] = useState<SectionStatus>(idle())   // حالة إرسال طلب KYC
   const kycFileRef = useRef<HTMLInputElement>(null)                                 // مرجع لـ input ملف الهوية
 
@@ -90,7 +95,9 @@ export default function AccountSettingsModal({ open, onClose }: Props) {
       setKycFile(null)
       setKycFileName('')
       setKycSectionStatus(idle())
-      getKYCStatus().then(s => setKycStatus(s))                                     // اجلب أحدث حالة KYC من قاعدة البيانات
+      getKYCStatus().then(setKycStatus).catch(() => {
+        setKycSectionStatus({ loading: false, error: 'تعذّر تحميل حالة التحقق من الهوية', success: '' })
+      })
     }
   }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -197,14 +204,28 @@ export default function AccountSettingsModal({ open, onClose }: Props) {
     if (!kycFile) { setKycSectionStatus({ loading: false, error: 'يرجى رفع صورة بطاقة الهوية', success: '' }); return }
     setKycSectionStatus({ loading: true, error: '', success: '' })
     try {
-      await submitKYC(kycNationalId, kycFile)                                       // رفع الملف + تحديث profiles في Supabase
-      setKycStatus({ national_id: kycNationalId, kyc_status: 'pending', kyc_note: null, id_document_url: null }) // تحديث محلي بلا انتظار
+      await submitKYC(kycNationalId, kycFile, kycSelfie)
+      setKycStatus(await getKYCStatus())
       setKycSectionStatus({ loading: false, error: '', success: 'تم إرسال بيانات الهوية، في انتظار مراجعة الإدارة' })
       setKycNationalId('')                                                           // نظّف الحقول بعد الإرسال الناجح
       setKycFile(null)
       setKycFileName('')
+      setKycSelfie(null)
     } catch {
       setKycSectionStatus({ loading: false, error: 'حدث خطأ أثناء الإرسال، يرجى المحاولة مرة أخرى', success: '' })
+    }
+  }
+
+  const handleCompleteSelfie = async () => {
+    if (!kycSelfie || kycSectionStatus.loading) return
+    setKycSectionStatus({ loading: true, error: '', success: '' })
+    try {
+      await completeKYCSelfie(kycSelfie)
+      setKycStatus(await getKYCStatus())
+      setKycSelfie(null)
+      setKycSectionStatus(idle())
+    } catch {
+      setKycSectionStatus({ loading: false, error: 'تعذّر رفع السيلفي. تأكد من نوع الصورة وحجمها وحاول مجددًا.', success: '' })
     }
   }
 
@@ -455,27 +476,36 @@ export default function AccountSettingsModal({ open, onClose }: Props) {
                       <rect x="2" y="5" width="20" height="14" rx="2"/><path d="M16 10h.01M8 10h.01M12 14h.01M8 14h.01M16 14h.01"/>
                     </svg>
                     التحقق من الهوية الوطنية
-                    {kycStatus?.kyc_status === 'verified' && (
+                    {kycVerified && (
                       <span style={{ marginRight: 'auto', fontSize: 11, color: '#059669', background: '#ecfdf5', border: '1px solid #bbf7d0', padding: '2px 10px', borderRadius: 20, fontWeight: 600 }}>
                         ✓ تم التحقق
                       </span>
                     )}
-                    {kycStatus?.kyc_status === 'pending' && (
+                    {kycStatus?.kyc_status === 'pending' && !kycNeedsSelfie && (
                       <span style={{ marginRight: 'auto', fontSize: 11, color: '#d97706', background: '#fffbeb', border: '1px solid #fde68a', padding: '2px 10px', borderRadius: 20, fontWeight: 600 }}>
                         ⏳ قيد المراجعة
                       </span>
                     )}
                   </div>
 
-                  {kycStatus?.kyc_status === 'verified' ? (
+                  {kycVerified ? (
                     <div className="kyc-verified-block">
                       <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#059669" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
                         <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/>
                       </svg>
                       <div>
                         <p className="kyc-verified-title">هويتك موثّقة</p>
-                        <p className="kyc-verified-sub">رقم الهوية: <span dir="ltr">{kycStatus.national_id}</span></p>
+                        <p className="kyc-verified-sub">رقم الهوية: <span dir="ltr">{kycStatus?.national_id}</span></p>
                       </div>
+                    </div>
+                  ) : kycNeedsSelfie ? (
+                    <div className="account-field-col">
+                      <KYCSelfieField key="complete" required onChange={setKycSelfie} disabled={kycSectionStatus.loading} />
+                      <button type="button" className="account-save-btn account-save-btn-full"
+                        disabled={!kycSelfie || kycSectionStatus.loading} onClick={handleCompleteSelfie}>
+                        إرسال السيلفي للمراجعة
+                      </button>
+                      {kycSectionStatus.error && <p className="account-msg account-msg-error" role="alert">{kycSectionStatus.error}</p>}
                     </div>
                   ) : kycStatus?.kyc_status === 'pending' ? (
                     <div className="kyc-pending-block">
@@ -541,6 +571,7 @@ export default function AccountSettingsModal({ open, onClose }: Props) {
                           )}
                         </div>
 
+                        <KYCSelfieField onChange={setKycSelfie} disabled={kycSectionStatus.loading} />
                         <button
                           className="account-save-btn account-save-btn-full"
                           onClick={handleSubmitKYC}

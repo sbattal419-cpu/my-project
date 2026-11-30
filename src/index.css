@@ -1356,7 +1356,20 @@ body {
 }
 .set-input:focus { outline: none; border-color: rgba(99,102,241,0.6); }
 .set-input-readonly { opacity: 0.5; cursor: not-allowed; }
-.set-select { cursor: pointer; }
+.set-cert-picker { min-width: 0; margin: 0; padding: 0; border: 0; }
+.set-cert-options {
+  display: grid; gap: 6px; max-height: 220px; overflow-y: auto;
+  overscroll-behavior: contain; padding: 6px 2px 2px;
+}
+.set-cert-option {
+  display: flex; align-items: center; gap: 10px; cursor: pointer;
+}
+.set-cert-option:has(input:checked), .set-cert-option:focus-within {
+  border-color: #818cf8;
+}
+.set-cert-option input { flex: none; margin: 0; accent-color: #6366f1; }
+.set-cert-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.set-cert-option bdi { flex: none; }
 .set-pwd-wrap { position: relative; }
 .set-eye {
   position: absolute; top: 50%; transform: translateY(-50%);
