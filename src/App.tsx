@@ -15,23 +15,24 @@
 //   /privacy | /terms | /accessibility → صفحات قانونية
 // ════════════════════════════════════════════════════════════════
 import { BrowserRouter, Routes, Route } from 'react-router-dom'
-import { useEffect } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import { AuthProvider } from './context/AuthContext'
 import { playClick, playNav, playHover } from './lib/sounds'
 import { LanguageProvider } from './context/LanguageContext'
 import HomePage from './pages/HomePage'
-import LoginPage from './pages/LoginPage'
-import RegisterPage from './pages/RegisterPage'
-import RegisterRightPage from './pages/RegisterRightPage'
 import ProtectedRoute from './components/ProtectedRoute'
-import VerifyPage from './pages/VerifyPage'
-import CertificatesPage from './pages/CertificatesPage'
-import AdminDashboard from './pages/AdminDashboard'
-import ResetPasswordPage from './pages/ResetPasswordPage'
-import PublicRegistryPage from './pages/PublicRegistryPage'
-import PrivacyPage from './pages/PrivacyPage'
-import TermsPage from './pages/TermsPage'
-import AccessibilityPage from './pages/AccessibilityPage'
+
+const LoginPage = lazy(() => import('./pages/LoginPage'))
+const RegisterPage = lazy(() => import('./pages/RegisterPage'))
+const RegisterRightPage = lazy(() => import('./pages/RegisterRightPage'))
+const VerifyPage = lazy(() => import('./pages/VerifyPage'))
+const CertificatesPage = lazy(() => import('./pages/CertificatesPage'))
+const AdminDashboard = lazy(() => import('./pages/AdminDashboard'))
+const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage'))
+const PublicRegistryPage = lazy(() => import('./pages/PublicRegistryPage'))
+const PrivacyPage = lazy(() => import('./pages/PrivacyPage'))
+const TermsPage = lazy(() => import('./pages/TermsPage'))
+const AccessibilityPage = lazy(() => import('./pages/AccessibilityPage'))
 
 // SoundLayer — يُضيف أصوات نقر/hover على كل الأزرار والروابط تلقائياً
 // يعمل بـ delegation (مستمع واحد على document) لكفاءة أفضل
@@ -71,22 +72,24 @@ export default function App() {
     <BrowserRouter>
       <SoundLayer />
       <LanguageProvider>
-      <AuthProvider>
-        <Routes>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/register" element={<RegisterPage />} />
-          <Route path="/register-right" element={<ProtectedRoute><RegisterRightPage /></ProtectedRoute>} />
-          <Route path="/verify" element={<VerifyPage />} />
-          <Route path="/certificates" element={<CertificatesPage />} />
-          <Route path="/admin" element={<ProtectedRoute><AdminDashboard /></ProtectedRoute>} />
-          <Route path="/reset-password" element={<ResetPasswordPage />} />
-          <Route path="/privacy" element={<PrivacyPage />} />
-          <Route path="/terms" element={<TermsPage />} />
-          <Route path="/accessibility" element={<AccessibilityPage />} />
-          <Route path="/registry" element={<PublicRegistryPage />} />
-        </Routes>
-      </AuthProvider>
+        <AuthProvider>
+          <Suspense fallback={null}>
+            <Routes>
+              <Route path="/" element={<HomePage />} />
+              <Route path="/login" element={<LoginPage />} />
+              <Route path="/register" element={<RegisterPage />} />
+              <Route path="/register-right" element={<ProtectedRoute><RegisterRightPage /></ProtectedRoute>} />
+              <Route path="/verify" element={<VerifyPage />} />
+              <Route path="/certificates" element={<CertificatesPage />} />
+              <Route path="/admin" element={<ProtectedRoute><AdminDashboard /></ProtectedRoute>} />
+              <Route path="/reset-password" element={<ResetPasswordPage />} />
+              <Route path="/privacy" element={<PrivacyPage />} />
+              <Route path="/terms" element={<TermsPage />} />
+              <Route path="/accessibility" element={<AccessibilityPage />} />
+              <Route path="/registry" element={<PublicRegistryPage />} />
+            </Routes>
+          </Suspense>
+        </AuthProvider>
       </LanguageProvider>
     </BrowserRouter>
   )
