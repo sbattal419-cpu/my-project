@@ -12,7 +12,9 @@ export default function KYCSelfieField({ onChange, required, disabled }: {
   return (
     <label className="kyc-field-wrap">
       <span className="kyc-field-label">
-        {ar ? 'صورة سيلفي واضحة للوجه' : 'Clear selfie of your face'}
+        {ar
+          ? 'التقط صورة سيلفي وأنت تحمل هويتك الشخصية بيدك. تأكد من ظهور وجهك والهوية بوضوح في الصورة.'
+          : 'Take a selfie while holding your ID card in your hand. Make sure your face and ID card are both clearly visible.'}
         {!required && (ar ? ' (اختيارية الآن)' : ' (optional now)')}
       </span>
       <input className="kyc-field-input" type="file" accept={KYC_SELFIE_TYPES} capture="user"
