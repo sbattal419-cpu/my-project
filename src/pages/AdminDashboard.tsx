@@ -200,25 +200,6 @@ export default function AdminDashboard() {
   // للتعديل: ابحث عن HANDLERS
   // ════════════════════════════════════════════════════════════════
 
-  // kycDirectUpdate — يحدّث profiles مباشرة عبر REST API بالـ service role key متجاوزاً RLS
-  const kycDirectUpdate = async (profileId: string | number, body: Record<string, unknown>): Promise<string | null> => {
-    const svcKey = import.meta.env.VITE_SUPABASE_SERVICE_ROLE_KEY as string
-    const url    = import.meta.env.VITE_SUPABASE_URL as string
-    if (!svcKey) return 'مفتاح الخدمة غير موجود في .env.local'
-    const res = await fetch(`${url}/rest/v1/profiles?id=eq.${profileId}`, {
-      method: 'PATCH',
-      headers: {
-        'apikey': svcKey,
-        'Authorization': `Bearer ${svcKey}`,
-        'Content-Type': 'application/json',
-        'Prefer': 'return=minimal',
-      },
-      body: JSON.stringify(body),
-    })
-    if (!res.ok) return await res.text()
-    return null // null = نجاح
-  }
-
   // handleKYCApprove — قبول طلب التحقق من الهوية (KYC)
   const handleKYCApprove = async (u: UserRow) => {
     if (!u.id_document_url || !u.kyc_selfie_path ||
@@ -231,14 +212,18 @@ export default function AdminDashboard() {
         reviewed_selfie: u.kyc_selfie_path,
       })
       if (error) { showToast(`تعذّر اعتماد الطلب. ${error.message}`, false); return }
-      setUsers(us => us.map(x => x.id === u.id ? { ...x, kyc_status: 'verified' } : x))
+      setUsers(us => us.map(x => x.id === u.id ? { ...x, kyc_status: 'verified', kyc_note: null } : x))
       if (u.auth_user_id) {
-        await createNotification({
+        const notified = await createNotification({
           authUserId: u.auth_user_id,
           title: 'تم التحقق من هويتك ✅',
           message: 'تهانينا! تم قبول بيانات هويتك الوطنية. حسابك الآن موثّق بالكامل.',
           type: 'success',
-        })
+        }).then(() => true, () => false)
+        if (!notified) {
+          showToast('تم اعتماد الهوية، وتعذّر إرسال الإشعار للمستخدم.', false)
+          return
+        }
       }
       showToast('تم التحقق من هوية المستخدم وإرسال الإشعار', true)
     } catch (e: unknown) {
@@ -255,16 +240,14 @@ export default function AdminDashboard() {
     const note = kycRejectNote.trim() || 'البيانات المقدمة غير مطابقة'
     setKycActionLoading(u.id)
     try {
-      const err = await kycDirectUpdate(u.id, { kyc_status: 'rejected', kyc_note: note })
-      if (err) { showToast(`خطأ: ${err}`, false); return }
-      if (u.auth_user_id) {
-        await createNotification({
-          authUserId: u.auth_user_id,
-          title: 'تم رفض طلب التحقق ❌',
-          message: `نأسف، تم رفض بيانات هويتك. السبب: ${note}. يمكنك إعادة الإرسال مع تصحيح البيانات.`,
-          type: 'error',
-        })
-      }
+      const { error } = await supabase.rpc('reject_or_revoke_kyc', {
+        target_profile_id: u.id,
+        review_action: 'reject',
+        review_note: note,
+        reviewed_id_document: u.id_document_url,
+        reviewed_selfie: u.kyc_selfie_path,
+      })
+      if (error) { showToast(`تعذّر رفض الطلب. ${error.message}`, false); return }
       setUsers(us => us.map(x => x.id === u.id ? { ...x, kyc_status: 'rejected', kyc_note: note } : x))
       showToast('تم رفض طلب التحقق وإرسال الإشعار', true)
       setKycRejectModal(null)
@@ -283,16 +266,14 @@ export default function AdminDashboard() {
     const note = kycRevokeNote.trim() || 'تم إلغاء توثيق هويتك من قِبل الإدارة'
     setKycActionLoading(u.id)
     try {
-      const err = await kycDirectUpdate(u.id, { kyc_status: 'none', kyc_note: null, national_id: null, id_document_url: null, kyc_selfie_path: null })
-      if (err) { showToast(`خطأ: ${err}`, false); return }
-      if (u.auth_user_id) {
-        await createNotification({
-          authUserId: u.auth_user_id,
-          title: 'تم إلغاء توثيق هويتك ⚠️',
-          message: `تم إلغاء توثيق هويتك من قِبل الإدارة. الملاحظة: ${note}. يمكنك إعادة تقديم بيانات هويتك.`,
-          type: 'error',
-        })
-      }
+      const { error } = await supabase.rpc('reject_or_revoke_kyc', {
+        target_profile_id: u.id,
+        review_action: 'revoke',
+        review_note: note,
+        reviewed_id_document: u.id_document_url,
+        reviewed_selfie: u.kyc_selfie_path,
+      })
+      if (error) { showToast(`تعذّر إلغاء التوثيق. ${error.message}`, false); return }
       setUsers(us => us.map(x => x.id === u.id ? { ...x, kyc_status: 'none', kyc_note: null, national_id: null, id_document_url: null, kyc_selfie_path: null } : x))
       showToast('تم إلغاء التوثيق وإرسال الإشعار للمستخدم', true)
       setKycRevokeModal(null)
