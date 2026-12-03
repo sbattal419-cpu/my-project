@@ -87,7 +87,7 @@ const T: Record<string, Record<Lang, string>> = {
   'stats.years':    { ar: 'سنة خبرة',   en: 'Years of Experience' },
 
   // Footer
-  'footer.brand.desc':    { ar: 'منصة حكومية رسمية متخصصة في تسجيل وحماية الحقوق الملكية والفكرية، تعمل وفق أعلى المعايير القانونية الدولية لضمان حقوقك الإبداعية والتجارية.', en: 'An official government platform specializing in the registration and protection of intellectual property rights, operating according to the highest international legal standards.' },
+  'footer.brand.desc':    { ar: 'منصة رسمية متخصصة في تسجيل وحماية حقوق الملكية الفكرية، تعمل وفق أعلى المعايير القانونية الدولية لضمان حقوقك الإبداعية والتجارية.', en: 'An official platform specializing in the registration and protection of intellectual property rights, operating according to the highest international legal standards.' },
   'footer.quick':         { ar: 'روابط سريعة',      en: 'Quick Links' },
   'footer.contact.title': { ar: 'تواصل معنا',       en: 'Contact Us' },
   'footer.home':          { ar: 'الرئيسية',         en: 'Home' },
