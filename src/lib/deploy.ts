@@ -4,6 +4,7 @@
 // يحمّل مترجم Solidity 0.8.20 ويجمّع وينشر العقد
 // ════════════════════════════════════════════════════════════════
 import { ethers } from 'ethers'
+import { BLOCKCHAIN, CONTRACT_ADDRESS_STORAGE_KEY } from '../config/blockchain.config'
 import { CONTRACT_ABI, getProvider } from './blockchain'
 
 const SOLJSON_URL =
@@ -206,6 +207,9 @@ export async function compileAndDeploy(
 
   onStatus('افتح MetaMask وأكّد نشر العقد...')
   const provider = getProvider()
+  if ((await provider.getNetwork()).chainId !== BigInt(BLOCKCHAIN.CHAIN_ID)) {
+    throw new Error(`بدّل المحفظة إلى ${BLOCKCHAIN.NETWORK_NAME} قبل نشر العقد.`)
+  }
   const signer = await provider.getSigner()
   const factory = new ethers.ContractFactory(CONTRACT_ABI, bytecode, signer)
   const contract = await factory.deploy()
@@ -214,12 +218,12 @@ export async function compileAndDeploy(
   await contract.waitForDeployment()
 
   const address = await contract.getAddress()
-  localStorage.setItem('ipr_contract_address', address)
+  localStorage.setItem(CONTRACT_ADDRESS_STORAGE_KEY, address)
 
   return address
 }
 
 // saveManualAddress — لحفظ العنوان يدوياً إذا نشر العقد من مكان آخر
 export function saveManualAddress(address: string) {
-  localStorage.setItem('ipr_contract_address', address)
+  localStorage.setItem(CONTRACT_ADDRESS_STORAGE_KEY, address)
 }

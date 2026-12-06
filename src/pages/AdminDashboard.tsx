@@ -4,6 +4,7 @@
 // للوصول: يجب أن يكون profiles.role = 'admin'
 // للتعديل: ابحث عن اسم القسم مثل: HANDLERS / JSX / KYC / RIGHTS / STATS
 // ════════════════════════════════════════════════════════════════
+import { BLOCKCHAIN } from '../config/blockchain.config'
 import { useState, useEffect } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
@@ -609,8 +610,8 @@ export default function AdminDashboard() {
               <div style={{ background: 'var(--card-bg, #fff)', border: '1px solid var(--border, #e2e8f0)', borderRadius: 12, padding: '20px 24px', marginBottom: 20 }}>
                 <h3 style={{ margin: '0 0 8px', fontSize: 16 }}>نشر العقد تلقائياً</h3>
                 <p style={{ margin: '0 0 16px', fontSize: 13, color: '#6b7280' }}>
-                  سيقوم المتصفح بتحميل المترجم وتجميع العقد ونشره على Sepolia عبر MetaMask.
-                  تأكد من أن محفظتك على شبكة Sepolia وبها ETH تجريبي.
+                  سيقوم المتصفح بتحميل المترجم وتجميع العقد ونشره على {BLOCKCHAIN.NETWORK_NAME} عبر MetaMask.
+                  تأكد من أن محفظتك على شبكة {BLOCKCHAIN.NETWORK_NAME} وبها ETH تجريبي.
                 </p>
                 {deployStatus && (
                   <p style={{ margin: '0 0 12px', fontSize: 13, padding: '8px 12px', borderRadius: 8,

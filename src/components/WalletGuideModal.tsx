@@ -1,3 +1,4 @@
+import { BLOCKCHAIN } from '../config/blockchain.config'
 import { motion, AnimatePresence } from 'framer-motion'
 
 interface Props {
@@ -31,7 +32,7 @@ const STEPS = [
   {
     num: '٣',
     title: 'كيف أربطها بالمنصة؟',
-    desc: 'اضغط "ربط المحفظة" ← اختر MetaMask من القائمة ← اضغط "Connect" في نافذة MetaMask ← تأكد من اختيار شبكة Sepolia Testnet.',
+    desc: `اضغط "ربط المحفظة" ← اختر MetaMask من القائمة ← اضغط "Connect" في نافذة MetaMask ← تأكد من اختيار شبكة ${BLOCKCHAIN.NETWORK_NAME}.`,
     icon: (
       <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
         <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>

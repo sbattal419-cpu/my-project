@@ -1,3 +1,4 @@
+import { BLOCKCHAIN } from '../config/blockchain.config'
 import { useState, useCallback, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useLang } from '../context/LanguageContext'
@@ -127,7 +128,7 @@ function MockupBlockchain() {
         </div>
         <div className="hiw-mock-bc-row">
           <span className="hiw-mock-bc-label">الشبكة</span>
-          <span className="hiw-mock-bc-val">Sepolia Testnet</span>
+          <span className="hiw-mock-bc-val">{BLOCKCHAIN.NETWORK_NAME}</span>
         </div>
         <div className="hiw-mock-btn-primary" style={{ marginTop: 10, fontSize: 11 }}>عرض الشهادة الكاملة</div>
       </div>
@@ -202,7 +203,7 @@ const SLIDES: Slide[] = [
     num: '02', color: '#8b5cf6', bg: 'rgba(139,92,246,0.1)',
     title: 'اربط محفظة البلوكشين',
     desc: 'ربط محفظة MetaMask يمنحك هوية رقمية فريدة على شبكة Ethereum. إذا لم تكن لديك محفظة، يوجد دليل مفصل داخل الموقع.',
-    tips: ['محفظة MetaMask مجانية', 'استخدام شبكة Sepolia التجريبية', 'لا تكلفة حقيقية على التسجيل'],
+    tips: ['محفظة MetaMask مجانية', `استخدام شبكة ${BLOCKCHAIN.NETWORK_NAME} التجريبية`, 'لا تكلفة حقيقية على التسجيل'],
     mockup: <MockupWallet />,
   },
   {

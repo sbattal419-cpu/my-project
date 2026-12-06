@@ -1,3 +1,4 @@
+import { BLOCKCHAIN } from '../config/blockchain.config'
 import { useEIP6963 } from '../hooks/useEIP6963'
 
 interface Props {
@@ -17,12 +18,18 @@ const GENERIC_ICON = (
 export default function WalletSelectorModal({ onSelect, onClose }: Props) {
   const eip6963Wallets = useEIP6963()
 
-  // Build final wallet list: EIP-6963 wallets + legacy window.ethereum fallback
-  const wallets = eip6963Wallets.length > 0
-    ? eip6963Wallets
-    : window.ethereum
-      ? [{ info: { uuid: 'legacy', name: 'محفظة المتصفح', icon: '', rdns: '' }, provider: window.ethereum }]
-      : []
+  const browserWallet = window.ethereum
+  const wallets = [...eip6963Wallets]
+  const hasBrowserWallet = wallets.some(wallet => wallet.provider === browserWallet)
+  const hasMetaMask = wallets.some(wallet => wallet.info.rdns === 'io.metamask')
+
+  const useBrowserWallet = wallets.length === 0 || (browserWallet?.isMetaMask && !hasMetaMask)
+  if (browserWallet && !hasBrowserWallet && useBrowserWallet) {
+    wallets.push({
+      info: { uuid: 'legacy', name: browserWallet.isMetaMask ? 'MetaMask' : 'محفظة المتصفح', icon: '', rdns: '' },
+      provider: browserWallet,
+    })
+  }
 
   const noWallets = wallets.length === 0
 
@@ -81,7 +88,7 @@ export default function WalletSelectorModal({ onSelect, onClose }: Props) {
           </div>
         )}
 
-        <p className="wsm-hint">تنبيه: فقط محافظ EVM متوافقة مع Sepolia</p>
+        <p className="wsm-hint">تنبيه: فقط محافظ EVM متوافقة مع {BLOCKCHAIN.NETWORK_NAME}</p>
       </div>
     </div>
   )

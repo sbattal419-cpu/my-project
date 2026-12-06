@@ -1,3 +1,4 @@
+import { BLOCKCHAIN } from '../config/blockchain.config'
 import { createContext, useContext, useState, useEffect, type ReactNode } from 'react'
 
 export type Lang = 'ar' | 'en'
@@ -266,7 +267,7 @@ const T: Record<string, Record<Lang, string>> = {
   'rr.rf.desc':         { ar: 'الوصف',                              en: 'Description' },
   'rr.rf.file':         { ar: 'الملف',                              en: 'File' },
   'rr.rf.hash':         { ar: 'هاش الملف',                          en: 'File Hash' },
-  'rr.gas.note':        { ar: 'ستُرسل معاملة إلى Sepolia Testnet. تأكد من توفر ETH تجريبي لرسوم الغاز.', en: 'A transaction will be sent to Sepolia Testnet. Ensure you have test ETH for gas fees.' },
+  'rr.gas.note':        { ar: `ستُرسل معاملة إلى ${BLOCKCHAIN.NETWORK_NAME}. تأكد من توفر ETH تجريبي لرسوم الغاز.`, en: `A transaction will be sent to ${BLOCKCHAIN.NETWORK_NAME}. Ensure you have test ETH for gas fees.` },
   'rr.prev':            { ar: 'السابق',                              en: 'Previous' },
   'rr.processing':      { ar: 'جاري التسجيل...',                   en: 'Registering...' },
   'rr.submit':          { ar: 'تسجيل الآن',                         en: 'Register Now' },

@@ -1,11 +1,11 @@
 // ════════════════════════════════════════════════════════════════
 // FILE: src/lib/blockchain.ts
 // كل عمليات Ethereum: ABI العقد، تسجيل الحق، التحقق، نقل الملكية
-// الشبكة: Sepolia Testnet (chainId: 11155111)
+// الشبكة محددة في blockchain.config.ts
 // للتعديل: ابحث عن اسم الوظيفة مثل: registerIPOnChain / hashFile / fetchCertificate
 // ════════════════════════════════════════════════════════════════
 import { ethers } from 'ethers'
-import { BLOCKCHAIN } from '../config/blockchain.config'
+import { BLOCKCHAIN, CONTRACT_ADDRESS_STORAGE_KEY } from '../config/blockchain.config'
 
 // _activeProvider — المزوّد النشط (MetaMask أو محفظة EIP-6963 أخرى)
 // يُضبط عبر setActiveProvider عند ربط محفظة
@@ -128,7 +128,8 @@ function getReadOnlyProvider() {
 export function getContractAddress(): string {
   return (
     BLOCKCHAIN.CONTRACT_ADDRESS ||
-    localStorage.getItem('ipr_contract_address') ||
+    localStorage.getItem(CONTRACT_ADDRESS_STORAGE_KEY) ||
+    BLOCKCHAIN.DEFAULT_CONTRACT_ADDRESS ||
     '0x0000000000000000000000000000000000000000'
   )
 }
@@ -140,14 +141,14 @@ export async function getContract(signed = false) {
   const addr = getContractAddress()
   if (signed) {
     const provider = getProvider()
+    if ((await provider.getNetwork()).chainId !== BigInt(BLOCKCHAIN.CHAIN_ID)) {
+      throw new Error(`بدّل المحفظة إلى ${BLOCKCHAIN.NETWORK_NAME} قبل تنفيذ المعاملة.`)
+    }
     const signer = await provider.getSigner()                                       // Signer = هوية المحفظة للتوقيع على المعاملات
     return new ethers.Contract(addr, CONTRACT_ABI, signer)
   }
-  // للقراءة: استخدم BrowserProvider إذا وُجدت محفظة، وإلا انتقل لـ RPC عامة
-  const provider = (_activeProvider ?? (typeof window !== 'undefined' && window.ethereum))
-    ? getProvider()
-    : getReadOnlyProvider()                                                         // fallback للـ RPC العامة (بدون محفظة)
-  return new ethers.Contract(addr, CONTRACT_ABI, provider)
+  // للقراءة استخدم الشبكة المحددة في إعدادات المشروع.
+  return new ethers.Contract(addr, CONTRACT_ABI, getReadOnlyProvider())
 }
 
 // ── buildDocumentHash — بناء هاش فريد للحق الفكري ─────────────────────────────
@@ -417,7 +418,7 @@ const MAX_LOG_RANGE = 5000
 // findDeploymentBlock — يحدّد رقم كتلة نشر العقد عبر بحث ثنائي (binary search) على eth_getCode
 // أسرع بكثير من مسح كل السجل من الكتلة 0، ويُخزَّن بالنتيجة بـ localStorage لتفادي إعادة البحث
 async function findDeploymentBlock(provider: any, address: string): Promise<number> {
-  const cacheKey = `ipr_deploy_block_${address.toLowerCase()}`
+  const cacheKey = `ipr_deploy_block_${BLOCKCHAIN.CHAIN_ID}_${address.toLowerCase()}`
   const cached = localStorage.getItem(cacheKey)
   if (cached) return Number(cached)
 

@@ -10,6 +10,7 @@
 // رابط QR: /registry?cert=123 يفتح الصفحة ويعرض تفاصيل الشهادة تلقائياً
 //          (إن لم تكن ضمن القائمة تُجلب مباشرة بـ getRightByCertId)
 // ════════════════════════════════════════════════════════════════
+import { BLOCKCHAIN } from '../config/blockchain.config'
 import { useState, useEffect, useMemo } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -162,7 +163,7 @@ function CertDetailModal({ row, loading, notFound, onClose }: {
               <div style={{ ...rowStyle, borderBottom: 'none' }}>
                 <span style={labelStyle}>Tx</span>
                 <a
-                  href={`https://sepolia.etherscan.io/tx/${row.tx_hash}`}
+                  href={`${BLOCKCHAIN.EXPLORER}/tx/${row.tx_hash}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   style={{ ...valueStyle, color: '#60a5fa', fontFamily: 'monospace', fontSize: 12 }}

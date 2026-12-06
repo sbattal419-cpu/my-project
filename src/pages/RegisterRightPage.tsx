@@ -74,13 +74,6 @@ export default function RegisterRightPage() {
   const { user } = useAuth()   // المستخدم الحالي من Supabase Auth
   const { t, lang } = useLang() // الترجمة واللغة الحالية
 
-  // تبديل تلقائي لشبكة Sepolia إذا كانت المحفظة مربوطة على شبكة خاطئة
-  useEffect(() => {
-    if (wallet.isConnected && !wallet.isSepolia) {
-      wallet.switchToSepolia()
-    }
-  }, [wallet.isConnected, wallet.isSepolia])
-
   // ════════════════════════════════════════════════════════════════
   // SECTION: KYC GATE — التحقق من الهوية قبل السماح بالتسجيل
   // للتعديل: ابحث عن KYC GATE
@@ -492,13 +485,13 @@ export default function RegisterRightPage() {
 
   // handleRegister — الوظيفة الرئيسية: تسجيل الحق على البلوكشين ثم في Supabase
   // الخطوات:
-  // 1. registerIPOnChain → يرسل المعاملة لعقد Ethereum Sepolia
+  // 1. registerIPOnChain → يرسل المعاملة لعقد الشبكة المحددة
   // 2. saveCertToSupabase → يحفظ الشهادة في جدول Rights
   // 3. uploadIPFile → يرفع الملف لـ Supabase Storage
   const handleRegister = async () => {
     const pending = pendingSave.current
     if (!user || processing || (pending && pending.userId !== user.id)) return
-    if (!pending && (!wallet.isConnected || !wallet.isSepolia || !wallet.address || !fileHash)) return
+    if (!pending && (!wallet.isConnected || !wallet.isTargetNetwork || !wallet.address || !fileHash)) return
 
     setProcessing(true)
     setError(null)
@@ -1021,7 +1014,7 @@ export default function RegisterRightPage() {
                   <circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" />
                 </svg>
                 {t('rr.gas.note')}
-                <InfoTip term="رسوم الغاز (Gas)" explanation="رسوم رمزية صغيرة تُدفع لشبكة البلوكشين مقابل تنفيذ العملية. على شبكة Sepolia التجريبية هي مجانية — ETH تجريبي فقط." />
+                <InfoTip term="رسوم الغاز (Gas)" explanation={`تستخدم شبكة ${BLOCKCHAIN.NETWORK_NAME} رصيد ETH تجريبي لرسوم المعاملات.`} />
               </div>
 
               <div className="bc-confirm-actions">
@@ -1035,7 +1028,7 @@ export default function RegisterRightPage() {
                 <button
                   className="btn-bc-primary"
                   onClick={handleRegister}
-                  disabled={!user || processing || (!needsSave && (!wallet.isConnected || !wallet.isSepolia))}
+                  disabled={!user || processing || (!needsSave && (!wallet.isConnected || !wallet.isTargetNetwork))}
                 >
                   {processing
                     ? <><span className="btn-spinner" /> {t('rr.processing')}</>

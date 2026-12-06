@@ -2,7 +2,7 @@
 // FILE: src/components/WalletConnect.tsx
 // مكوّن ربط/فصل محفظة Ethereum — يظهر بثلاث حالات:
 //   غير مربوطة  → زر "ربط المحفظة" + modal اختيار المحفظة
-//   شبكة خاطئة → زر "تبديل الشبكة" إلى Sepolia
+//   شبكة خاطئة → زر "تبديل الشبكة" إلى الشبكة المحددة
 //   مربوطة      → عنوان المحفظة المختصر + زر فصل (اختياري)
 // Props:
 //   showDisconnect — إظهار زر قطع الاتصال (افتراضي: true)
@@ -11,6 +11,7 @@
 // ════════════════════════════════════════════════════════════════
 import { useState, useEffect } from 'react'
 import { useWallet } from '../hooks/useWallet'
+import { BLOCKCHAIN } from '../config/blockchain.config'
 import { useAuth } from '../context/AuthContext'
 import { truncateAddress } from '../lib/blockchain'
 import { saveWalletAddress } from '../lib/supabase-ipr'
@@ -24,7 +25,7 @@ interface Props {
 }
 
 export default function WalletConnect({ showDisconnect = true, showHint = false }: Props) {
-  const { address, isConnected, isSepolia, isConnecting, error, connectWith, disconnect, switchToSepolia } = useWallet()
+  const { address, chainId: walletChainId, isConnected, isTargetNetwork, isConnecting, error, connectWith, disconnect, switchToNetwork } = useWallet()
   const { user } = useAuth()
   const [showModal, setShowModal] = useState(false)
   const [showGuide, setShowGuide] = useState(false)
@@ -46,7 +47,8 @@ export default function WalletConnect({ showDisconnect = true, showHint = false 
             </svg>
             <div className="wc-text">
               <p className="wc-title">المحفظة غير مربوطة</p>
-              {error && <p className="wc-error">{error}</p>}
+              {isConnecting && <p className="wc-desc" role="status">افتح إضافة المحفظة ووافق على طلب الربط.</p>}
+              {error && <p className="wc-error" role="alert">{error}</p>}
             </div>
             <button className="btn-wc btn-wc-connect" onClick={() => setShowModal(true)} disabled={isConnecting}>
               {isConnecting ? <span className="btn-spinner" /> : null}
@@ -80,7 +82,7 @@ export default function WalletConnect({ showDisconnect = true, showHint = false 
     )
   }
 
-  if (!isSepolia) {
+  if (!isTargetNetwork) {
     return (
       <>
         <div className="wc-wrapper">
@@ -89,14 +91,15 @@ export default function WalletConnect({ showDisconnect = true, showHint = false 
               <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
             </svg>
             <div className="wc-text">
-              <p className="wc-title">شبكة خاطئة</p>
+              <p className="wc-title">{walletChainId === null ? "الشبكة غير معروفة" : "شبكة خاطئة"}</p>
+              {error && <p className="wc-error" role="alert">{error}</p>}
               <p className="wc-desc" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                يجب التبديل إلى Sepolia Testnet
-                <InfoTip term="Sepolia Testnet" explanation="شبكة بلوكشين تجريبية تستخدم ETH وهمي مجاني للاختبار. لا توجد أموال حقيقية — مثالية لتسجيل الحقوق بأمان." />
+                يجب التبديل إلى {BLOCKCHAIN.NETWORK_NAME}
+                <InfoTip term={BLOCKCHAIN.NETWORK_NAME} explanation="شبكة بلوكشين تجريبية تستخدم ETH وهمي مجاني للاختبار. لا توجد أموال حقيقية — مثالية لتسجيل الحقوق بأمان." />
               </p>
             </div>
-            <button className="btn-wc btn-wc-switch" onClick={switchToSepolia}>
-              تبديل الشبكة
+            <button className="btn-wc btn-wc-switch" onClick={switchToNetwork} disabled={isConnecting}>
+              {isConnecting ? 'جاري تبديل الشبكة...' : 'تبديل الشبكة'}
             </button>
           </div>
           {showHint && (
@@ -104,7 +107,7 @@ export default function WalletConnect({ showDisconnect = true, showHint = false 
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
               </svg>
-              <span>أنت على شبكة خاطئة. اضغط "تبديل الشبكة" للانتقال إلى Sepolia Testnet تلقائياً.</span>
+              <span>أنت على شبكة خاطئة. اضغط "تبديل الشبكة" للانتقال إلى الشبكة المحددة Testnet تلقائياً.</span>
             </div>
           )}
         </div>
@@ -120,8 +123,8 @@ export default function WalletConnect({ showDisconnect = true, showHint = false 
           <span className="wc-dot" />
           <div className="wc-text">
             <p className="wc-network" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-              Sepolia Testnet
-              <InfoTip term="Sepolia Testnet" explanation="شبكة بلوكشين تجريبية تستخدم ETH وهمي مجاني. شهاداتك مسجلة هنا وستبقى محفوظة بشكل دائم." />
+              {BLOCKCHAIN.NETWORK_NAME}
+              <InfoTip term={BLOCKCHAIN.NETWORK_NAME} explanation="شبكة بلوكشين تجريبية تستخدم ETH وهمي مجاني. شهاداتك مسجلة هنا وستبقى محفوظة بشكل دائم." />
             </p>
             <p className="wc-addr">{truncateAddress(address!)}</p>
           </div>

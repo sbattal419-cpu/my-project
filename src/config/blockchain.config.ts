@@ -4,13 +4,29 @@
 // لتغيير عنوان العقد: عدّل VITE_CONTRACT_ADDRESS في ملف .env
 // للتعديل: ابحث عن BLOCKCHAIN أو IP_TYPES
 // ════════════════════════════════════════════════════════════════
-export const BLOCKCHAIN = {
+const ethereumSepolia = {
   CONTRACT_ADDRESS: (import.meta.env.VITE_CONTRACT_ADDRESS as string) || '',
+  DEFAULT_CONTRACT_ADDRESS: '0xeF183660857114009aD964507B461428DD5a2fBA',
   CHAIN_ID: 11155111,
   NETWORK_NAME: 'Sepolia Testnet',
   EXPLORER: 'https://sepolia.etherscan.io',
-  PUBLIC_RPC: 'https://rpc.sepolia.org',
+  PUBLIC_RPC: 'https://ethereum-sepolia-rpc.publicnode.com',
 }
+
+const baseSepolia = {
+  CONTRACT_ADDRESS: (import.meta.env.VITE_BASE_SEPOLIA_CONTRACT_ADDRESS as string) || '',
+  DEFAULT_CONTRACT_ADDRESS: '',
+  CHAIN_ID: 84532,
+  NETWORK_NAME: 'Base Sepolia',
+  EXPLORER: 'https://sepolia.basescan.org',
+  PUBLIC_RPC: 'https://sepolia.base.org',
+}
+
+export const BLOCKCHAIN = import.meta.env.VITE_BLOCKCHAIN_NETWORK === 'base-sepolia' ? baseSepolia : ethereumSepolia
+
+export const CONTRACT_ADDRESS_STORAGE_KEY = BLOCKCHAIN.CHAIN_ID === ethereumSepolia.CHAIN_ID
+  ? 'ipr_contract_address'
+  : `ipr_contract_address_${BLOCKCHAIN.CHAIN_ID}`
 
 // IP_TYPES — أنواع الحقوق الفكرية: value يُستخدم في العقد وDB
 // value: 0=حق مؤلف  1=علامة تجارية  2=براءة اختراع
