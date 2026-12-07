@@ -37,6 +37,8 @@ const SWITCH_TIMEOUT = 'انتهت مهلة تبديل الشبكة. افتح ا
 
 export function useWalletState() {
   const connectionAttempt = useRef(0)
+  const pendingRequests = useRef(new WeakMap<object, Promise<string[]>>())
+  const [recoveryProvider, setRecoveryProvider] = useState<any>(null)
   const [state, setState] = useState<WalletState>({
     address: null, chainId: null, isConnecting: false, error: null, provider: null,
   })
@@ -44,20 +46,33 @@ export function useWalletState() {
   // disconnect — يُصفّر كل حالة المحفظة ويحذف المزوّد النشط من blockchain.ts
   const disconnect = useCallback(() => {
     connectionAttempt.current += 1
+    setRecoveryProvider(null)
     setActiveProvider(null)                                                          // امسح المزوّد من lib/blockchain.ts أيضاً
     setState({ address: null, chainId: null, isConnecting: false, error: null, provider: null })
   }, [])
 
   // ── connectWith — ربط مزوّد محدد (EIP-6963 أو window.ethereum) ──────────────
-  const connectWith = useCallback(async (rawProvider: any) => {
+  const connectWith = useCallback(async (rawProvider: any, authorizedAccounts?: string[]) => {
     const attempt = ++connectionAttempt.current
+    setRecoveryProvider(null)
     setState(s => ({ ...s, isConnecting: true, error: null }))                      // أظهر حالة التحميل فوراً
     try {
-      const accounts = await withTimeout(
-        rawProvider.request({ method: 'eth_requestAccounts' }) as Promise<string[]>,
-        60_000,
+      let accounts = authorizedAccounts ?? await withTimeout(
+        rawProvider.request({ method: 'eth_accounts' }) as Promise<string[]>,
+        10_000,
         APPROVAL_TIMEOUT,
       )
+      if (attempt !== connectionAttempt.current) return
+      if (!accounts[0]) {
+        const requests = pendingRequests.current
+        let request = requests.get(rawProvider)
+        if (!request) {
+          request = (rawProvider.request({ method: 'eth_requestAccounts' }) as Promise<string[]>)
+            .finally(() => requests.delete(rawProvider))
+          requests.set(rawProvider, request)
+        }
+        accounts = await withTimeout(request, 60_000, APPROVAL_TIMEOUT)
+      }
       if (attempt !== connectionAttempt.current) return
       if (!accounts[0]) throw new Error('No authorized wallet account')
       const chainId = await withTimeout(
@@ -75,6 +90,7 @@ export function useWalletState() {
       if (code === 4001) error = 'تم رفض طلب الاتصال'
       if (code === -32002) error = 'في طلب ربط معلّق. افتح إضافة المحفظة ووافق عليه أو ارفضه قبل إعادة المحاولة.'
       if (message === APPROVAL_TIMEOUT || message === NETWORK_TIMEOUT) error = message
+      if (code === -32002 || message === APPROVAL_TIMEOUT) setRecoveryProvider(rawProvider)
       setState(s => ({
         ...s,
         isConnecting: false,
@@ -82,6 +98,39 @@ export function useWalletState() {
       }))
     }
   }, [])
+
+  useEffect(() => {
+    if (!recoveryProvider) return
+    const attempt = connectionAttempt.current
+    let active = true
+    let checking = false
+    const checkAccounts = async () => {
+      if (!active || checking || attempt !== connectionAttempt.current) return
+      checking = true
+      try {
+        const accounts = await withTimeout(
+          recoveryProvider.request({ method: 'eth_accounts' }) as Promise<string[]>,
+          10_000,
+          APPROVAL_TIMEOUT,
+        )
+        if (active && attempt === connectionAttempt.current && accounts[0]) {
+          void connectWith(recoveryProvider, accounts)
+        }
+      } catch {
+        // The wallet may still be locked.
+      } finally {
+        checking = false
+      }
+    }
+    recoveryProvider.on?.('accountsChanged', checkAccounts)
+    window.addEventListener('focus', checkAccounts)
+    void checkAccounts()
+    return () => {
+      active = false
+      recoveryProvider.removeListener?.('accountsChanged', checkAccounts)
+      window.removeEventListener('focus', checkAccounts)
+    }
+  }, [recoveryProvider, connectWith])
 
   // ── connect — ربط MetaMask الافتراضي (window.ethereum) ──────────────────────
   const connect = useCallback(async () => {
